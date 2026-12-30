@@ -1,5 +1,5 @@
-# Builds libiroh.a for macOS and Windows (Linux libs are already vendored),
-# then proves the Go package links and runs on each OS.
+# Builds libiroh.a for every platform, proves the Go package links and runs
+# with each one, then commits the libs to the branch the run was started on.
 name: Build libs
 
 on:
@@ -23,6 +23,11 @@ jobs:
             target: aarch64-apple-darwin
           - runner: windows-latest
             target: x86_64-pc-windows-gnu
+          # 22.04 keeps the C parts free of symbols that only newer glibc has.
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
           - runner: ubuntu-latest
             target: x86_64-unknown-linux-musl
           - runner: ubuntu-latest
@@ -82,10 +87,24 @@ jobs:
             target: x86_64-pc-windows-gnu
             goarch: amd64
             run: true
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            goarch: amd64
+            run: true
+          - runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            goarch: arm64
+            run: true
           - runner: ubuntu-latest
             target: x86_64-unknown-linux-musl
             goarch: amd64
             run: true
+            flags: &musl -tags musl -ldflags '-linkmode external -extldflags "-static -lgcc_eh"'
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            goarch: arm64
+            run: true
+            flags: *musl
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -98,13 +117,18 @@ jobs:
         with:
           name: lib-${{ matrix.target }}
           path: libs/${{ matrix.target }}
+      - name: Install musl
+        if: contains(matrix.target, 'musl')
+        run: |
+          sudo apt-get update && sudo apt-get install -y musl-tools
+          echo "CC=musl-gcc" >> "$GITHUB_ENV"
       - name: Build and smoke test
         shell: bash
         env:
           CGO_ENABLED: 1
           GOARCH: ${{ matrix.goarch }}
         run: |
-          go build ./...
+          go build ${{ contains(matrix.target, 'musl') && '-tags musl' || '' }} ./...
           mkdir -p /tmp/smoke && cat > /tmp/smoke/main.go <<'GO'
           package main
 
@@ -125,7 +149,7 @@ jobs:
           GO
           mkdir -p smoke && cp /tmp/smoke/main.go smoke/main.go
           if [ "${{ matrix.run }}" = "true" ]; then
-            go run ./smoke
+            go run ${{ matrix.flags }} ./smoke
           else
             go build -o /dev/null ./smoke
           fi
@@ -133,7 +157,6 @@ jobs:
   # Commit the freshly built libs back so `go get` users receive them.
   publish:
     needs: verify
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -151,4 +174,4 @@ jobs:
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git add libs
-          git diff --cached --quiet || git commit -m "Update macOS and Windows libs" && git push
+          git diff --cached --quiet || git commit -m "Update libs" && git push

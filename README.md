@@ -1,6 +1,6 @@
 > **Fork notice.** This is a fork of [decentral1se/iroh-go](https://git.coopcloud.tech/decentral1se/iroh-go)
-> (Apache-2.0 / MIT, licenses kept in `licenses/`). It adds macOS and Windows
-> static libraries built by `.github/workflows/libs.yml`, and is maintained
+> (Apache-2.0 / MIT, licenses kept in `licenses/`). It adds macOS, Windows and
+> glibc Linux static libraries built by `.github/workflows/libs.yml`, and is maintained
 > independently. Module path: `github.com/Adelodunpeter25/iroh-go`.
 > Credit for the bindings goes to the original author.
 
@@ -19,10 +19,11 @@ The goal is to provide, as far as possible, seamless "just `go build` it"
 support for Go iroh hackers without requiring them to deal with shared
 libraries, the Rust toolchain or a deepdive in how FFI works. The current
 approach is to embed `libiroh` as a `staticlib` built with Rust for each
-platform. We use [`musl`](https://musl.libc.org) to avoid `glibc`
-incompatibilities on different linux systems. It's then possible to build a
-static binary with `go build` or [with
-Zig](https://dev.to/kristoff/zig-makes-go-cross-compilation-just-work-29ho).
+platform. A plain `go build` on Linux links the `glibc` library. For Alpine or a
+static binary, build with `-tags musl` and a [`musl`](https://musl.libc.org)
+compiler, such as `musl-gcc` or
+[Zig](https://dev.to/kristoff/zig-makes-go-cross-compilation-just-work-29ho).
+Don't mix the two: the `musl` library crashes in a `glibc` binary on arm64.
 `iroh-go` does require `CGO_ENABLED=1`.
 
 ## Approach
@@ -46,8 +47,13 @@ generation. This is a different approach than e.g.
 > please let us know! See [`#8`](https://git.coopcloud.tech/decentral1se/iroh-go/issues/8)
 > and [`#9`](https://git.coopcloud.tech/decentral1se/iroh-go/issues/8) for more.
 
-* `x86_64-unknown-linux-musl`
-* `aarch64-unknown-linux-musl`
+* `x86_64-unknown-linux-gnu`
+* `aarch64-unknown-linux-gnu`
+* `x86_64-unknown-linux-musl` (with `-tags musl`)
+* `aarch64-unknown-linux-musl` (with `-tags musl`)
+* `x86_64-apple-darwin`
+* `aarch64-apple-darwin`
+* `x86_64-pc-windows-gnu`
 
 ## Documentation
 

@@ -9,7 +9,7 @@ RUST_FOLDER="$THIS_SCRIPT_DIR/../iroh-go"
 FFI_FOLDER="$THIS_SCRIPT_DIR/../iroh-ffi"
 GO_FOLDER="$THIS_SCRIPT_DIR/../"
 
-TARGETS="x86_64-unknown-linux-musl aarch64-unknown-linux-musl"
+TARGETS="x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-unknown-linux-musl aarch64-unknown-linux-musl"
 
 if ! command -v cross &> /dev/null; then
   echo "▸ cross tool not found, installing"
@@ -25,8 +25,11 @@ else
   done
 fi
 
-export RUSTFLAGS="-C target-feature=+crt-static"
 for TARGET in $TARGETS; do
+  case "$TARGET" in
+    *musl) export RUSTFLAGS="-C target-feature=+crt-static" ;;
+    *) export RUSTFLAGS="" ;;
+  esac
   echo "▸ building for $TARGET"
   cross build --manifest-path "$RUST_FOLDER/Cargo.toml" --target "$TARGET" --lib --locked --release
   mkdir -p "${GO_FOLDER}/libs/${TARGET}"
