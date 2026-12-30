@@ -1,0 +1,15 @@
+# Temporary: works out the tokio lockfile bump. Delete with the branch.
+name: Tmp lock
+on: { push: { branches: [tmp/tokio-lock] } }
+permissions: { contents: read }
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd iroh-go
+          cargo update -p tokio --precise 1.53.3
+          git diff --stat; git diff
+          cargo metadata --locked --format-version 1 > /dev/null && echo LOCKED_OK
+          echo B64BEGIN; git diff | base64 -w0; echo; echo B64END
