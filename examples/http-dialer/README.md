@@ -20,13 +20,13 @@ CC="zig cc -target x86_64-linux-musl -lunwind" \
 CGO_ENABLED=1 \
 CGO_LDFLAGS="-static" \
 GOOS=linux GOARCH=amd64 \
-go build -v -a -ldflags '-extldflags "-static"' ./http-dialer.go
+go build -tags musl -v -a -ldflags '-extldflags "-static"' ./http-dialer.go
 
 CC="zig cc -target x86_64-linux-musl -lunwind" \
 CGO_ENABLED=1 \
 CGO_LDFLAGS="-static" \
 GOOS=linux GOARCH=amd64 \
-go build -v -a -ldflags '-extldflags "-static"' ./client/http-client.go
+go build -tags musl -v -a -ldflags '-extldflags "-static"' ./client/http-client.go
 ```
 
 It's also possible to build a standard binary quickly with the default `makefile` target.

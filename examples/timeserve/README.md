@@ -18,7 +18,7 @@ CC="zig cc -target x86_64-linux-musl -lunwind" \
 CGO_ENABLED=1 \
 CGO_LDFLAGS="-static" \
 GOOS=linux GOARCH=amd64 \
-go build -v -a -ldflags '-extldflags "-static"' ./timeserve.go
+go build -tags musl -v -a -ldflags '-extldflags "-static"' ./timeserve.go
 ```
 
 ## Terminal 1 (listener)

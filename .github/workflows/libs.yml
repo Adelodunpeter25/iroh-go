@@ -1,5 +1,5 @@
-# Builds libiroh.a for macOS and Windows (Linux libs are already vendored),
-# then proves the Go package links and runs on each OS.
+# Builds libiroh.a for every platform, proves the Go package links and runs
+# with each one, then commits the libs to the branch the run was started on.
 name: Build libs
 
 on:
@@ -17,12 +17,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
-            target: x86_64-apple-darwin
+          # Both Macs share a job: GitHub often leaves a run's second Mac queued.
           - runner: macos-15
             target: aarch64-apple-darwin
+            also: x86_64-apple-darwin
           - runner: windows-latest
             target: x86_64-pc-windows-gnu
+          # 22.04 keeps the C parts free of symbols that only newer glibc has.
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
           - runner: ubuntu-latest
             target: x86_64-unknown-linux-musl
           - runner: ubuntu-latest
@@ -42,24 +47,23 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
-          rustup target add ${{ matrix.target }}
+          rustup target add ${{ matrix.target }} ${{ matrix.also }}
       - name: Build libiroh.a
         shell: bash
         env:
           RUSTFLAGS: ${{ contains(matrix.target, 'musl') && '-C target-feature=+crt-static' || '' }}
         run: |
           if [ "${{ matrix.cross }}" = "true" ]; then B=cross; else B=cargo; fi
-          $B build --manifest-path iroh-go/Cargo.toml --target ${{ matrix.target }} --lib --locked --release
-      - name: Stage lib
-        shell: bash
-        run: |
-          mkdir -p libs/${{ matrix.target }}
-          cp iroh-go/target/${{ matrix.target }}/release/libiroh.a libs/${{ matrix.target }}/libiroh.a
-          ls -la libs/${{ matrix.target }}
+          for t in ${{ matrix.target }} ${{ matrix.also }}; do
+            $B build --manifest-path iroh-go/Cargo.toml --target $t --lib --locked --release
+            mkdir -p staged/$t
+            cp iroh-go/target/$t/release/libiroh.a staged/$t/libiroh.a
+          done
+          ls -la staged/*
       - uses: actions/upload-artifact@v4
         with:
           name: lib-${{ matrix.target }}
-          path: libs/${{ matrix.target }}/libiroh.a
+          path: staged
           if-no-files-found: error
 
   # Link the Go package against the fresh libs on each OS.
@@ -71,21 +75,20 @@ jobs:
         include:
           - runner: macos-15
             target: aarch64-apple-darwin
-            goarch: arm64
-            run: true
-          # macos-15 is arm64: cross-build for Intel, link-check only.
-          - runner: macos-15
-            target: x86_64-apple-darwin
-            goarch: amd64
-            run: false
+            # macos-15 is arm64: cross-build for Intel, link-check only.
+            also-goarch: amd64
           - runner: windows-latest
             target: x86_64-pc-windows-gnu
-            goarch: amd64
-            run: true
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
           - runner: ubuntu-latest
             target: x86_64-unknown-linux-musl
-            goarch: amd64
-            run: true
+            alpine: true
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            alpine: true
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -97,15 +100,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: lib-${{ matrix.target }}
-          path: libs/${{ matrix.target }}
+          path: libs
       - name: Build and smoke test
         shell: bash
         env:
           CGO_ENABLED: 1
-          GOARCH: ${{ matrix.goarch }}
         run: |
-          go build ./...
-          mkdir -p /tmp/smoke && cat > /tmp/smoke/main.go <<'GO'
+          mkdir -p smoke && cat > smoke/main.go <<'GO'
           package main
 
           import (
@@ -123,32 +124,31 @@ jobs:
           	fmt.Println("bound", ep.Id())
           }
           GO
-          mkdir -p smoke && cp /tmp/smoke/main.go smoke/main.go
-          if [ "${{ matrix.run }}" = "true" ]; then
-            go run ./smoke
+          if [ "${{ matrix.alpine }}" = "true" ]; then
+            docker run --rm -v "$PWD:/src" -w /src golang:1.26.1-alpine sh -c \
+              'apk add --no-cache gcc musl-dev && go build -tags musl -buildvcs=false ./... && go run -tags musl ./smoke'
           else
-            go build -o /dev/null ./smoke
+            go build ./...
+            go run ./smoke
+          fi
+          if [ -n "${{ matrix.also-goarch }}" ]; then
+            GOARCH=${{ matrix.also-goarch }} go build -o /dev/null ./smoke
           fi
 
   # Commit the freshly built libs back so `go get` users receive them.
   publish:
     needs: verify
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: lib-*
-          path: dl
+          path: libs
+          merge-multiple: true
       - name: Commit libs
         run: |
-          for d in dl/lib-*; do
-            t=${d#dl/lib-}
-            mkdir -p libs/$t
-            cp $d/libiroh.a libs/$t/libiroh.a
-          done
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git add libs
-          git diff --cached --quiet || git commit -m "Update macOS and Windows libs" && git push
+          git diff --cached --quiet || git commit -m "Update libs" && git push
