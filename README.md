@@ -21,7 +21,7 @@ libraries, the Rust toolchain or a deepdive in how FFI works. The current
 approach is to embed `libiroh` as a `staticlib` built with Rust for each
 platform. A plain `go build` on Linux links the `glibc` library. For Alpine or a
 static binary, build with `-tags musl` and a [`musl`](https://musl.libc.org)
-compiler, such as `musl-gcc` or
+toolchain, such as Alpine's own or
 [Zig](https://dev.to/kristoff/zig-makes-go-cross-compilation-just-work-29ho).
 Don't mix the two: the `musl` library crashes in a `glibc` binary on arm64.
 `iroh-go` does require `CGO_ENABLED=1`.
