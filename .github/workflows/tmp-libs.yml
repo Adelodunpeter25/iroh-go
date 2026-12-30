@@ -1,0 +1,43 @@
+# Temporary: puts the libs a run already built on this branch, for testing. Delete with the branch.
+name: Tmp libs
+on: { push: { branches: [tmp/linux-libs] } }
+permissions: { contents: write, actions: read }
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - { runner: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.26.1" }
+      - uses: actions/download-artifact@v4
+        with: { name: "lib-${{ matrix.target }}", path: "libs/${{ matrix.target }}", run-id: 52743416008, github-token: "${{ github.token }}" }
+      - run: |
+          mkdir smoke; sed -n "/<<'GO'/,/^ *GO$/p" .github/workflows/libs.yml | sed '1d;$d;s/^          //' > smoke/main.go
+          if [[ "${{ matrix.target }}" == *musl ]]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools >/dev/null
+            export CC=musl-gcc
+            go build -tags musl ./...
+            go build -o s -tags musl -ldflags '-linkmode external -extldflags "-static -lgcc_eh"' ./smoke
+          else
+            go build ./...; go build -o s ./smoke
+          fi
+          file s; for i in 1 2 3; do ./s; done
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "lib-*", path: dl, run-id: 52743416008, github-token: "${{ github.token }}" }
+      - run: |
+          for d in dl/lib-*; do t=${d#dl/lib-}; mkdir -p libs/$t; cp $d/libiroh.a libs/$t/libiroh.a; done
+          sha256sum libs/*/libiroh.a
+          git config user.name github-actions; git config user.email actions@github.com
+          git add libs; git commit -m "Test libs"; git push
